@@ -1,0 +1,4 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- The SDK asks for no permission itself. Google's Install Referrer
+         library adds its own, which the user is never asked about. -->
+</manifest>

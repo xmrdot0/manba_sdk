@@ -1,0 +1,445 @@
+// Phase 0 prototype, built like Nabd's. The SDK and the link page write
+// without signing in. Neither can list anything: each can read one link or one
+// click whose ID it already has. Signed in to the dashboard, the owner can read
+// every app's data and make links for every app; a company admin the same for
+// their own apps. Everything not listed here is denied.
+//
+// events/{32 hex}        create only
+//   accountId, type (event|login), name (events), ts, receivedAt, expireAt,
+//   anonId, identity (optional), profileId, props, device{id, os, and optional
+//   osv, model, brand, physical, lang, tz, tzOffset}, app{v, build, id}
+//   (optional), items[] (purchases), session (optional), attr{status, network,
+//   campaign, adgroup, creative, linkId} (optional), sdk{name, v}
+//   A purchase's ID is made from its order number, so it is stored once.
+// profiles/, identities/, anon/     as Nabd's
+// projects/{accountId}   name. Added by hand in the console.
+// links/{token}
+//   accountId, name, network, campaign, adgroup, creative, label, deepPath,
+//   androidPackage, appStoreUrl, webUrl, status (active|archived), createdAt,
+//   updatedAt. Written by admins. Anyone who has the link can read it, so
+//   nothing private goes in.
+// clicks/{32 hex}        create only
+//   accountId, linkId, network, campaign, adgroup, creative, label, deepPath,
+//   os (android|ios|other), recent (this browser's clicks in the last hour),
+//   ts. Written by the link page. Nothing here identifies a person.
+// installs/{deviceId}
+//   accountId, anonId, installedAt, updatedAt, device, app, sdk, rulesVersion,
+//   status (pending|attributed|organic|rejected|existing), reason, matchType,
+//   network, campaign, adgroup, creative, label, linkId, clickId, clickedAt,
+//   downloadBeganAt, referrer. The phone decides, and isTrueDecision() checks
+//   it against the click. A decision is final.
+// admins/{Firebase Auth uid}        as Nabd's. Only the console writes here.
+//
+// Known limits: anyone who has the app's API key can write events as any user,
+// and can tap a link and invent an install to go with it. An apple_ads
+// decision cannot be checked here at all. Phase 1 needs a server.
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isOwnerAdmin() {
+      let path = /databases/$(database)/documents/admins/$(request.auth.uid);
+      return request.auth != null && exists(path)
+        && get(path).data.get('owner', false) == true;
+    }
+
+    function isCompanyAdmin(accountId) {
+      let path = /databases/$(database)/documents/admins/$(request.auth.uid);
+      return request.auth != null && exists(path)
+        && accountId in get(path).data.get('accounts', []);
+    }
+
+    function isText(value, max) {
+      return value is string && value.size() > 0 && value.size() <= max;
+    }
+
+    function isOptionalText(map, key, max) {
+      return !(key in map) || isText(map[key], max);
+    }
+
+    function isAnonId(value) {
+      return value is string && value.matches('^a-[0-9a-f]{32}$');
+    }
+
+    // u_<accountId>:<identity>. The identity is URL-encoded, so it never holds
+    // a ':'.
+    function isUserKey(value, accountId) {
+      return isText(value, 1500)
+        && value.matches('^u_[A-Za-z0-9_.-]+:[^:]+$')
+        && value.split(':')[0] == 'u_' + accountId;
+    }
+
+    function hasShape(required, optional) {
+      let keys = request.resource.data.keys();
+      return keys.hasAll(required)
+        && keys.hasOnly(required.concat(optional));
+    }
+
+    function hasValidAccount() {
+      return isText(request.resource.data.accountId, 64);
+    }
+
+    function isValidDevice(device) {
+      return device is map
+        && device.keys().hasOnly(['id', 'os', 'osv', 'model', 'brand',
+                                  'physical', 'lang', 'tz', 'tzOffset'])
+        && isText(device.os, 32)
+        && isOptionalText(device, 'id', 64)
+        && isOptionalText(device, 'osv', 64)
+        && isOptionalText(device, 'model', 64)
+        && isOptionalText(device, 'brand', 64)
+        && (!('physical' in device) || device.physical is bool)
+        && isOptionalText(device, 'lang', 64)
+        && isOptionalText(device, 'tz', 64)
+        && (!('tzOffset' in device)
+              || (device.tzOffset is int
+                  && device.tzOffset >= -1440 && device.tzOffset <= 1440));
+    }
+
+    function isValidApp(app) {
+      return app is map
+        && app.keys().hasOnly(['v', 'build', 'id'])
+        && isOptionalText(app, 'v', 64)
+        && isOptionalText(app, 'build', 64)
+        && isOptionalText(app, 'id', 64);
+    }
+
+    function isValidSdk(sdk) {
+      return sdk is map && sdk.keys().hasOnly(['name', 'v'])
+        && isText(sdk.name, 32) && isText(sdk.v, 32);
+    }
+
+    // The four levels of a link, wherever they are copied to.
+    function hasValidSource(map) {
+      return isOptionalText(map, 'network', 100)
+        && isOptionalText(map, 'campaign', 255)
+        && isOptionalText(map, 'adgroup', 255)
+        && isOptionalText(map, 'creative', 255)
+        && isOptionalText(map, 'label', 255)
+        && isOptionalText(map, 'linkId', 40);
+    }
+
+    function isStatus(value) {
+      return value in ['pending', 'attributed', 'organic', 'rejected',
+                       'existing'];
+    }
+
+    function isValidAttr(attr) {
+      return attr is map
+        && attr.keys().hasOnly(['status', 'network', 'campaign', 'adgroup',
+                                'creative', 'linkId'])
+        && isStatus(attr.status)
+        && hasValidSource(attr);
+    }
+
+    // The SDK only ever adds to these lists, one ID at a time.
+    function growsByOne(field) {
+      let before = resource.data.get(field, []);
+      let after = request.resource.data.get(field, []);
+      return after.hasAll(before) && after.size() <= before.size() + 1;
+    }
+
+    // No write can take away a section of a profile, or any phone, and it can
+    // change one phone only.
+    function keepsProfile() {
+      let before = resource.data;
+      let after = request.resource.data;
+      let oldDevices = before.get('devices', {});
+      let newDevices = after.get('devices', {});
+      return after.keys().hasAll(before.keys())
+        && newDevices.keys().hasAll(oldDevices.keys())
+        && newDevices.diff(oldDevices).affectedKeys().size() <= 1
+        && after.get('properties', {}).keys()
+             .hasAll(before.get('properties', {}).keys())
+        && growsByOne('anonIds');
+    }
+
+    function keepsOwner() {
+      return !request.resource.data.diff(resource.data).affectedKeys()
+        .hasAny(['accountId', 'identity']);
+    }
+
+    // Older than the data is kept, or from the future, is not real. Two days
+    // of slack for a phone whose clock is wrong.
+    function isSaneTime(ts) {
+      return ts is timestamp
+        && ts > request.time - duration.value(90, 'd')
+        && ts < request.time + duration.value(2, 'd');
+    }
+
+    function isValidEvent() {
+      let data = request.resource.data;
+      return hasShape(
+          ['accountId', 'type', 'ts', 'receivedAt', 'expireAt', 'anonId',
+           'profileId', 'props', 'device', 'sdk'],
+          ['name', 'identity', 'app', 'items', 'session', 'attr'])
+        && hasValidAccount()
+        && data.type in ['event', 'login']
+        && (data.type != 'event' || isText(data.get('name', ''), 120))
+        && (data.type != 'login' || 'identity' in data)
+        && isOptionalText(data, 'identity', 200)
+        && isSaneTime(data.ts)
+        && data.receivedAt == request.time
+        && data.expireAt is timestamp
+        && data.expireAt < request.time + duration.value(93, 'd')
+        && isAnonId(data.anonId)
+        && (('identity' in data)
+              ? isUserKey(data.profileId, data.accountId)
+              : data.profileId == data.anonId)
+        && data.props is map
+        && data.props.size() <= (data.type == 'login' ? 256 : 50)
+        && isValidDevice(data.device)
+        && (!('app' in data) || isValidApp(data.app))
+        && (!('items' in data)
+              || (data.items is list && data.items.size() <= 50))
+        && isOptionalText(data, 'session', 64)
+        && (!('attr' in data) || isValidAttr(data.attr))
+        && isValidSdk(data.sdk);
+    }
+
+    function isValidProfile(profileId) {
+      let data = request.resource.data;
+      return hasShape(['accountId', 'lastSeen'],
+                      ['identity', 'anonIds', 'properties', 'devices'])
+        && hasValidAccount()
+        && data.lastSeen == request.time
+        && (('identity' in data)
+              ? isUserKey(profileId, data.accountId)
+                && isText(data.identity, 200)
+              : isAnonId(profileId))
+        && data.get('anonIds', []) is list
+        && data.get('anonIds', []).size() <= 500
+        && data.get('properties', {}) is map
+        && data.get('properties', {}).size() <= 256
+        && data.get('devices', {}) is map
+        && data.get('devices', {}).size() <= 50;
+    }
+
+    function isValidIdentity(key) {
+      let data = request.resource.data;
+      return hasShape(['accountId', 'identity', 'anonIds', 'updatedAt'], [])
+        && hasValidAccount()
+        && isUserKey(key, data.accountId)
+        && isText(data.identity, 200)
+        && data.anonIds is list
+        && data.anonIds.size() <= 500
+        && data.updatedAt == request.time;
+    }
+
+    function isValidAnonLink(anonId) {
+      let data = request.resource.data;
+      return hasShape(['accountId', 'identity', 'profileId', 'linkedAt'], [])
+        && hasValidAccount()
+        && isAnonId(anonId)
+        && isText(data.identity, 200)
+        && isUserKey(data.profileId, data.accountId)
+        && data.linkedAt == request.time;
+    }
+
+    // ---- Links and clicks
+
+    // The page sends people to these, so a link can never lead anywhere but
+    // Google Play, the App Store, or an https page an admin typed.
+    function isValidLink(token) {
+      let d = request.resource.data;
+      return token.matches('^[a-z0-9_-]{4,40}$')
+        && hasShape(
+          ['accountId', 'name', 'network', 'status', 'createdAt', 'updatedAt'],
+          ['campaign', 'adgroup', 'creative', 'label', 'deepPath',
+           'androidPackage', 'appStoreUrl', 'webUrl'])
+        && hasValidAccount()
+        && isText(d.name, 200)
+        && isText(d.network, 100)
+        && hasValidSource(d)
+        && isValidDeepPath(d)
+        && (!('androidPackage' in d)
+              || (isText(d.androidPackage, 200) && d.androidPackage.matches(
+                    '^[A-Za-z][A-Za-z0-9_]*([.][A-Za-z][A-Za-z0-9_]*)+$')))
+        && (!('appStoreUrl' in d)
+              || (isText(d.appStoreUrl, 500) && d.appStoreUrl.matches(
+                    '^https://apps[.]apple[.]com/.+$')))
+        && (!('webUrl' in d)
+              || (isText(d.webUrl, 1000)
+                  && d.webUrl.matches('^https://[^\\s]+$')))
+        && ('androidPackage' in d || 'appStoreUrl' in d || 'webUrl' in d)
+        && d.status in ['active', 'archived']
+        && d.createdAt is timestamp
+        && d.updatedAt == request.time;
+    }
+
+    function isValidDeepPath(d) {
+      return !('deepPath' in d)
+        || (isText(d.deepPath, 500) && d.deepPath.matches('^/([^/\\s][^\\s]*)?$'));
+    }
+
+    // The app, the network and the screen come from the link. The other levels
+    // may be set in the address, by an ad network's macros.
+    function isValidClick() {
+      let d = request.resource.data;
+      let link = get(/databases/$(database)/documents/links/$(d.linkId)).data;
+      return hasShape(['accountId', 'linkId', 'network', 'os', 'recent', 'ts'],
+                      ['campaign', 'adgroup', 'creative', 'label', 'deepPath'])
+        && hasValidSource(d)
+        && d.accountId == link.accountId
+        && d.network == link.network
+        && d.get('deepPath', '') == link.get('deepPath', '')
+        && d.os in ['android', 'ios', 'other']
+        && d.recent is int && d.recent >= 1 && d.recent <= 1000
+        && d.ts == request.time;
+    }
+
+    // ---- Installs
+
+    // Firestore refuses a write that takes more than 1,000 steps to check. So
+    // the phone's details and the decision are checked apart, and a decision
+    // does not check details again that were accepted before.
+    function hasValidPhone(id) {
+      let d = request.resource.data;
+      return hasValidAccount()
+        && isAnonId(d.anonId)
+        && isSaneTime(d.installedAt)
+        && isValidDevice(d.device)
+        && d.device.id == id
+        && (!('app' in d) || isValidApp(d.app))
+        && isValidSdk(d.sdk)
+        && (!('downloadBeganAt' in d) || d.downloadBeganAt is timestamp)
+        && isOptionalText(d, 'referrer', 500);
+    }
+
+    function hasValidDecision() {
+      let d = request.resource.data;
+      return hasShape(
+          ['accountId', 'anonId', 'installedAt', 'updatedAt', 'device', 'sdk',
+           'rulesVersion', 'status'],
+          ['app', 'reason', 'matchType', 'network', 'campaign', 'adgroup',
+           'creative', 'label', 'linkId', 'clickId', 'clickedAt',
+           'downloadBeganAt', 'referrer'])
+        && d.updatedAt == request.time
+        && d.rulesVersion == 1
+        && isStatus(d.status)
+        && isOptionalText(d, 'reason', 40)
+        // With a click they must equal its fields, which were checked.
+        && ('clickId' in d || hasValidSource(d))
+        && isTrueDecision(d);
+    }
+
+    // The rules of lib/src/attribution/decision.dart, checked again. Change
+    // both. Only a true claim may name a source.
+    function isTrueDecision(d) {
+      return !('clickId' in d)
+        ? ((d.status == 'attributed'
+              ? d.get('matchType', '') == 'apple_ads' && d.device.os == 'iOS'
+                && d.get('network', '') == 'Apple Ads'
+              : !('network' in d) && !('matchType' in d))
+            && d.status != 'rejected'
+            && !('linkId' in d) && !('clickedAt' in d))
+        : (d.status in ['attributed', 'organic', 'rejected']
+            && d.get('matchType', '') == 'play_referrer'
+            && isText(d.clickId, 32)
+            && matchesClick(d,
+                 get(/databases/$(database)/documents/clicks/$(d.clickId)).data));
+    }
+
+    function matchesClick(d, click) {
+      return d.accountId == click.accountId
+        && d.linkId == click.linkId
+        && d.network == click.network
+        && d.get('campaign', '') == click.get('campaign', '')
+        && d.get('adgroup', '') == click.get('adgroup', '')
+        && d.get('creative', '') == click.get('creative', '')
+        && d.get('label', '') == click.get('label', '')
+        && d.clickedAt is timestamp
+        && d.clickedAt > click.ts - duration.value(1, 's')
+        && d.clickedAt < click.ts + duration.value(1, 's')
+        && (d.status != 'attributed'
+              || (d.installedAt <= click.ts + duration.value(7, 'd')
+                  && click.recent <= 20
+                  && (!('downloadBeganAt' in d)
+                        || click.ts
+                             < d.downloadBeganAt + duration.value(1, 's'))));
+    }
+
+    // A pending install gets one decision, and nothing about it changes after.
+    // Until then the app can be updated, and the phone's language changed.
+    function decidesPending() {
+      let d = request.resource.data;
+      let changed = d.diff(resource.data).affectedKeys();
+      return resource.data.status == 'pending'
+        && d.keys().hasAll(resource.data.keys())
+        && !changed.hasAny(['accountId', 'installedAt'])
+        && (!('anonId' in changed) || isAnonId(d.anonId))
+        && (!('device' in changed)
+              || (isValidDevice(d.device)
+                  && d.device.id == resource.data.device.id
+                  && d.device.os == resource.data.device.os))
+        && (!('app' in changed) || isValidApp(d.app))
+        && (!('sdk' in changed) || isValidSdk(d.sdk))
+        && (!('downloadBeganAt' in changed) || d.downloadBeganAt is timestamp)
+        && (!('referrer' in changed) || isText(d.referrer, 500));
+    }
+
+    // An account can check whether it is an admin, and nothing more.
+    match /admins/{uid} {
+      allow get: if request.auth != null && request.auth.uid == uid;
+    }
+
+    match /projects/{accountId} {
+      allow get: if isOwnerAdmin() || isCompanyAdmin(accountId);
+      allow list: if isOwnerAdmin();
+    }
+
+    match /links/{token} {
+      allow get: if true;
+      allow list: if isOwnerAdmin() || isCompanyAdmin(resource.data.accountId);
+      allow create: if (isOwnerAdmin()
+            || isCompanyAdmin(request.resource.data.accountId))
+        && isValidLink(token);
+      // Never deleted: a printed QR code must keep working.
+      allow update: if (isOwnerAdmin() || isCompanyAdmin(resource.data.accountId))
+        && isValidLink(token) && keepsOwner()
+        && request.resource.data.createdAt == resource.data.createdAt;
+    }
+
+    match /clicks/{clickId} {
+      // The ID is 128 random bits: only the phone it was made on has it.
+      allow get: if true;
+      allow list: if isOwnerAdmin() || isCompanyAdmin(resource.data.accountId);
+      allow create: if clickId.matches('^[0-9a-f]{32}$') && isValidClick();
+    }
+
+    match /installs/{id} {
+      allow read: if isOwnerAdmin() || isCompanyAdmin(resource.data.accountId);
+      allow create: if id.matches('^d-[0-9a-f]{32}$')
+        && hasValidPhone(id) && hasValidDecision();
+      allow update: if decidesPending() && hasValidDecision();
+    }
+
+    match /events/{eventId} {
+      allow read: if isOwnerAdmin() || isCompanyAdmin(resource.data.accountId);
+      allow create: if eventId.matches('^[0-9a-f]{32}$') && isValidEvent();
+    }
+
+    match /profiles/{profileId} {
+      allow read: if isOwnerAdmin() || isCompanyAdmin(resource.data.accountId);
+      allow create: if isValidProfile(profileId);
+      allow update: if isValidProfile(profileId) && keepsOwner()
+        && keepsProfile();
+    }
+
+    match /identities/{key} {
+      allow read: if isOwnerAdmin() || isCompanyAdmin(resource.data.accountId);
+      allow create: if isValidIdentity(key);
+      allow update: if isValidIdentity(key) && keepsOwner()
+        && growsByOne('anonIds');
+    }
+
+    // An anonymous ID can be linked to one user only.
+    match /anon/{anonId} {
+      allow read: if isOwnerAdmin() || isCompanyAdmin(resource.data.accountId);
+      allow create: if isValidAnonLink(anonId);
+      allow update: if isValidAnonLink(anonId)
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['linkedAt']);
+    }
+  }
+}

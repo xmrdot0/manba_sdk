@@ -1,0 +1,35 @@
+name: manba_sdk
+description: "Attribution SDK for Flutter: tells which link or ad brought each install of your Android and iOS app, and what those users went on to buy."
+version: 0.1.0
+
+# Firebase client keys are meant to ship inside apps.
+false_secrets:
+  - /lib/src/backend/firebase/firebase_config.dart
+
+environment:
+  sdk: ^3.12.2
+  flutter: ">=3.44.0"
+
+dependencies:
+  cloud_firestore: ">=6.0.0 <8.0.0"
+  cloud_firestore_platform_interface: ">=7.0.0 <9.0.0"
+  crypto: ^3.0.0
+  device_info_plus: ">=10.0.0 <14.0.0"
+  firebase_core: ">=4.0.0 <6.0.0"
+  flutter:
+    sdk: flutter
+  package_info_plus: ">=4.0.0 <11.0.0"
+
+dev_dependencies:
+  flutter_lints: ^6.0.0
+  flutter_test:
+    sdk: flutter
+
+flutter:
+  plugin:
+    platforms:
+      android:
+        package: io.manba.sdk
+        pluginClass: ManbaPlugin
+      ios:
+        pluginClass: ManbaPlugin

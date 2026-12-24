@@ -1,0 +1,9 @@
+{
+  "name": "manba-firebase",
+  "private": true,
+  "description": "Security rules of the Manba phase 0 backend, the link page, and their tests.",
+  "scripts": {
+    "test": "node --test test/link.test.mjs && firebase emulators:exec --only firestore --project demo-manba \"node --test test/rules.test.mjs\"",
+    "seed": "node test/seed.mjs"
+  }
+}
