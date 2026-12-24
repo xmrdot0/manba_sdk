@@ -1,5 +1,5 @@
 group = "io.manba.sdk"
-version = "0.1.1"
+version = "0.1.2"
 
 buildscript {
     val kotlinVersion = "2.3.20"

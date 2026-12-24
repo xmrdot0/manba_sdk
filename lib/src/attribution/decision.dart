@@ -2,13 +2,17 @@ import 'attribution.dart';
 
 /// Raise when a rule below changes. Stored with every decision.
 /// `firebase/firestore.rules` checks the same rules: change both.
-const attributionRulesVersion = 1;
+const attributionRulesVersion = 2;
 
 /// The longest time between a click and the first open. Adjust's default.
 const clickWindow = Duration(days: 7);
 
 /// More clicks than this from one browser, for one network, in an hour.
 const maxClicksPerHour = 20;
+
+/// The campaign in the sample answer that Apple gives apps which did not come
+/// from the App Store, such as builds from Xcode.
+const _appleTestCampaign = '1234567890';
 
 /// The store gives the start of a download in whole seconds.
 const _downloadSlack = Duration(seconds: 1);
@@ -112,6 +116,12 @@ ManbaAttribution decideByAppleAds(Map<String, Object?> answer) {
     );
   }
   String? id(String key) => answer[key]?.toString();
+  if (id('campaignId') == _appleTestCampaign) {
+    return const ManbaAttribution(
+      status: ManbaInstallStatus.organic,
+      reason: ManbaReason.appleTestData,
+    );
+  }
   return ManbaAttribution(
     status: ManbaInstallStatus.attributed,
     matchType: 'apple_ads',

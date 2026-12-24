@@ -116,6 +116,9 @@ abstract final class ManbaReason {
   /// Apple says no Apple ad brought it. iOS has no other proof yet.
   static const notAppleAds = 'not_apple_ads';
 
+  /// Apple sent its sample answer: a test build, not from the App Store.
+  static const appleTestData = 'apple_test_data';
+
   /// The store, or Apple, never answered.
   static const noEvidence = 'no_evidence';
   static const alreadyInstalled = 'already_installed';

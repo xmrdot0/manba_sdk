@@ -168,6 +168,7 @@ void main() {
       'click_after_download',
       'too_many_clicks',
       'not_apple_ads',
+      'apple_test_data',
       'no_evidence',
     ]) {
       expect(explain('organic', reason), isNot(reason), reason: reason);

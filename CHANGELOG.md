@@ -1,3 +1,9 @@
+## 0.1.2
+
+* iOS: test builds, which did not come from the App Store, are organic with the
+  reason `apple_test_data`. Apple answers them with a sample ad, which counted
+  as a real Apple Ads install.
+
 ## 0.1.1
 
 * An install whose source the server refused, or never confirmed, is sent again

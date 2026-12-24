@@ -32,7 +32,7 @@
 //
 // Known limits: anyone who has the app's API key can write events as any user,
 // and can tap a link and invent an install to go with it. An apple_ads
-// decision cannot be checked here at all. Phase 1 needs a server.
+// decision cannot be checked here, except that Apple's sample answer is refused. Phase 1 needs a server.
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -315,7 +315,8 @@ service cloud.firestore {
            'creative', 'label', 'linkId', 'clickId', 'clickedAt',
            'downloadBeganAt', 'referrer'])
         && d.updatedAt == request.time
-        && d.rulesVersion == 1
+        // 1 is SDK 0.1.1 and older, which counted Apple's sample answer.
+        && d.rulesVersion in [1, 2]
         && isStatus(d.status)
         && isOptionalText(d, 'reason', 40)
         // With a click they must equal its fields, which were checked.
@@ -330,6 +331,8 @@ service cloud.firestore {
         ? ((d.status == 'attributed'
               ? d.get('matchType', '') == 'apple_ads' && d.device.os == 'iOS'
                 && d.get('network', '') == 'Apple Ads'
+                // Apple's sample answer, given to test builds.
+                && d.get('campaign', '') != '1234567890'
               : !('network' in d) && !('matchType' in d))
             && d.status != 'rejected'
             && !('linkId' in d) && !('clickedAt' in d))

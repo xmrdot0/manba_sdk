@@ -1,6 +1,6 @@
 name: manba_sdk
 description: "Attribution SDK for Flutter: tells which link or ad brought each install of your Android and iOS app, and what those users went on to buy."
-version: 0.1.1
+version: 0.1.2
 
 # Firebase client keys are meant to ship inside apps.
 false_secrets:

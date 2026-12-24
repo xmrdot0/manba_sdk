@@ -80,13 +80,26 @@ void main() {
   test('Apple Ads', () {
     final yes = decideByAppleAds({
       'attribution': true,
-      'campaignId': 1234567890,
+      'campaignId': 542370539,
       'adGroupId': 99,
     });
     expect(yes.isAttributed, isTrue);
-    expect((yes.network, yes.campaign), ('Apple Ads', '1234567890'));
+    expect((yes.network, yes.campaign), ('Apple Ads', '542370539'));
     expect(decideByAppleAds({'attribution': false}).isAttributed, isFalse);
     expect(decideByAppleAds({}).reason, ManbaReason.notAppleAds);
+  });
+
+  test("Apple's sample answer, given to test builds, is not an ad", () {
+    final sample = decideByAppleAds({
+      'attribution': true,
+      'orgId': 1234567890,
+      'campaignId': 1234567890,
+      'adGroupId': 1234567890,
+      'adId': 1234567890,
+    });
+    expect(sample.status, ManbaInstallStatus.organic);
+    expect(sample.reason, ManbaReason.appleTestData);
+    expect((sample.network, sample.campaign), (null, null));
   });
 
   test('which addresses are Manba links', () {

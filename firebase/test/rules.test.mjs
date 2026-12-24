@@ -167,7 +167,7 @@ const installDoc = (p, extra = {}) => ({
   updatedAt: SERVER_TIME, device: device(p), app, sdk,
   downloadBeganAt: new Date(),
   referrer: `manba_click=${hex()}&utm_source=TikTok&utm_medium=manba`,
-  rulesVersion: 1, status: 'pending', ...extra });
+  rulesVersion: 2, status: 'pending', ...extra });
 
 const claim = (click, extra = {}) => ({
   status: 'attributed', matchType: 'play_referrer', network: 'TikTok',
@@ -391,6 +391,27 @@ describe('installs', () => {
     assert.equal(await saveInstall(phone('android'), ads), 403);
     assert.equal(await saveInstall(phone('iOS'),
       { ...ads, network: 'TikTok' }), 403);
+  });
+
+  test('Apple\'s sample answer is not an ad', async () => {
+    const sample = { status: 'attributed', matchType: 'apple_ads',
+      network: 'Apple Ads', campaign: '1234567890', adgroup: '1234567890',
+      creative: '1234567890' };
+    assert.equal(await saveInstall(phone('iOS'), sample), 403);
+    assert.equal(await saveInstall(phone('iOS'),
+      { ...sample, rulesVersion: 1 }), 403);
+    assert.equal(await saveInstall(phone('iOS'),
+      { ...sample, campaign: '542370539' }), 200);
+    assert.equal(await saveInstall(phone('iOS'),
+      { status: 'organic', reason: 'apple_test_data' }), 200);
+  });
+
+  test('apps with the older SDK keep working', async () => {
+    const click = await clickMade(60 * SECOND);
+    assert.equal(await saveInstall(phone(),
+      { ...claim(click), rulesVersion: 1 }), 200);
+    assert.equal(await saveInstall(phone(),
+      { ...claim(click), rulesVersion: 3 }), 403);
   });
 
   test('7 days', async () => {

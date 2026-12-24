@@ -96,7 +96,8 @@ Manba.setDebugLevel(ManbaLogLevel.debug); // Debug builds only.
 * **Android:** Google Play tells the app which link was tapped before the
   install. This is proof, not a guess.
 * **iOS:** only Apple Ads. Other networks appear as organic, because Apple
-  gives no proof of them. Manba does not guess from IP addresses, and does not
+  gives no proof of them. Builds that did not come from the App Store are
+  organic. Manba does not guess from IP addresses, and does not
   ask for tracking permission.
 * Installing again after uninstalling counts as a new install.
 * Purchases are what the app reports. Compare them with your own sales before

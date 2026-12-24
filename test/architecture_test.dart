@@ -30,7 +30,7 @@ void main() {
   test('the rules on the phone and on the server have the same version', () {
     expect(
       File('firebase/firestore.rules').readAsStringSync(),
-      contains('d.rulesVersion == $attributionRulesVersion'),
+      contains('d.rulesVersion in [1, $attributionRulesVersion]'),
     );
   });
 

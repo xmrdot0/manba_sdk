@@ -131,6 +131,8 @@ class InstallItem {
       (_, 'not_apple_ads') =>
         'Apple says no Apple ad brought it. On iPhone, Manba cannot see other '
             'networks yet, so one of them may have.',
+      (_, 'apple_test_data') =>
+        'A test build: Apple sent its sample answer, not a real ad.',
       (_, 'no_evidence') =>
         'The store never answered, so it counts as organic.',
       _ => reason ?? 'No reason was given.',
