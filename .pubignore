@@ -1,7 +1,8 @@
 # Only the SDK belongs in the published package, as in Nabd.
 # This file replaces .gitignore for publishing, so build output is listed too.
-dashboard/
-firebase/
+# The first / matters: lib/src/backend/firebase/ must be published.
+/dashboard/
+/firebase/
 build/
 coverage/
 pubspec.lock

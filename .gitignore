@@ -36,3 +36,6 @@ firebase/.firebase/
 
 # The dashboard, built for Hosting
 firebase/hosting/
+
+# Local settings, with paths of this computer
+.claude/
