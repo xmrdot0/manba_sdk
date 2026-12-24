@@ -49,6 +49,14 @@ class Attributor {
   late final DateTime _startedAt = _clock();
   DateTime? _installedAt;
   ManbaAttribution? _current;
+
+  /// Who used the phone at the first open: a later logout changes the client's.
+  late String _anonId = _client.anonId;
+
+  /// Whether the server has the decision. Until it does, every launch sends it
+  /// again: once, so that a server that refuses it is not flooded.
+  bool _isStored = false;
+  bool _isSent = false;
   bool _busy = false;
   int _retries = 0;
   Timer? _timer;
@@ -59,7 +67,8 @@ class Attributor {
   /// Call at launch and whenever the app comes back. Never throws.
   Future<void> run() async {
     _startedAt; // Starts the clock for a deferred link.
-    if (_busy || (_current?.isFinal ?? false) || _client.isOptedOut) return;
+    if (_busy || _client.isOptedOut) return;
+    if (_current?.isFinal ?? false) return _sendAgain();
     _busy = true;
     _timer?.cancel();
     try {
@@ -75,6 +84,28 @@ class Attributor {
   }
 
   void dispose() => _timer?.cancel();
+
+  Future<void> _sendAgain() async {
+    if (_isStored || _isSent) return;
+    _isSent = true;
+    try {
+      _send(await _native.installEvidence());
+    } catch (error) {
+      manbaLog('The install could not be sent again: $error');
+    }
+  }
+
+  /// Not awaited: offline it completes only once the phone is back online.
+  void _send(InstallEvidence evidence) {
+    _isSent = true;
+    unawaited(
+      _store.saveInstall(_install(_current!, evidence)).then((stored) {
+        if (!stored) return;
+        _isStored = true;
+        _save();
+      }),
+    );
+  }
 
   Future<void> _resolve() async {
     final first = _installedAt == null;
@@ -101,7 +132,7 @@ class Attributor {
     }
     if (first) {
       _client.recordSdkEvent(appInstalledEventName);
-      _store.saveInstall(_install(_current!, evidence));
+      unawaited(_store.saveInstall(_install(_current!, evidence)));
     }
 
     final (decision, deepPath) = await _decide(evidence, installedAt);
@@ -161,7 +192,7 @@ class Attributor {
     _current = decision;
     _save();
     _client.attribution = decision;
-    _store.saveInstall(_install(decision, evidence));
+    _send(evidence);
     manbaDebug(
       'This install is ${decision.status.name}'
       '${decision.network == null ? '' : ', from ${decision.network}'}'
@@ -201,7 +232,7 @@ class Attributor {
   ManbaInstall _install(ManbaAttribution decision, InstallEvidence evidence) =>
       ManbaInstall(
         id: _client.deviceId,
-        anonId: _client.anonId,
+        anonId: _anonId,
         installedAt: _installedAt!,
         device: _client.device,
         attribution: decision,
@@ -223,6 +254,8 @@ class Attributor {
         isUtc: true,
       );
       _current = attribution;
+      _isStored = json['isStored'] == true;
+      if (json['anonId'] case final String anonId) _anonId = anonId;
       if (attribution.isFinal) _client.attribution = attribution;
     } catch (error) {
       manbaLog('The saved install could not be read: $error');
@@ -234,6 +267,8 @@ class Attributor {
     jsonEncode({
       'installedAt': _installedAt!.millisecondsSinceEpoch,
       'attribution': _current!.toJson(),
+      'anonId': _anonId,
+      'isStored': _isStored,
     }),
   );
 

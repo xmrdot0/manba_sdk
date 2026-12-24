@@ -327,6 +327,27 @@ describe('installs', () => {
       app: { ...app, v: '1.0.1', build: '2' }, anonId: `a-${hex()}` }), 200);
   });
 
+  test('the same decision can be sent again, but never changed', async () => {
+    const levels = { adgroup: 'riyadh', creative: 'v2', label: 'inf_44' };
+    const click = await clickMade(60 * SECOND, levels);
+    const other = await clickMade(60 * SECOND, levels);
+    const p = phone();
+    const doc = { installedAt: new Date(), downloadBeganAt: new Date(),
+      referrer: `manba_click=${click.id}`, ...claim(click, levels) };
+    assert.equal(await saveInstall(p, doc), 200);
+    assert.equal(await saveInstall(p, doc), 200);
+    assert.equal(await saveInstall(p, { ...doc,
+      app: { ...app, v: '2.0.0' }, device: { ...device(p), osv: '16' } }), 200);
+    const bad = [claim(other, levels), { status: 'rejected' },
+      { status: 'organic' }, { reason: 'x' }, { referrer: 'x' },
+      { downloadBeganAt: new Date(0) }, { anonId: `a-${hex()}` },
+      { installedAt: new Date(0) }];
+    for (const change of bad) {
+      assert.equal(await saveInstall(p, { ...doc, ...change }), 403,
+        JSON.stringify(change));
+    }
+  });
+
   test('pending, then decided once', async () => {
     const p = phone();
     const click = await clickMade(60 * SECOND);

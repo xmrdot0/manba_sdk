@@ -37,16 +37,19 @@ class FirestoreAttributionStore implements ManbaAttributionStore {
   }
 
   @override
-  void saveInstall(ManbaInstall install) {
-    _firestore
-        .doc('installs/${install.id}')
-        .set(
-          installFields(install, accountId: accountId),
-          SetOptions(merge: true),
-        )
-        .catchError((Object error) {
-          manbaLog('Install rejected: $error');
-        });
+  Future<bool> saveInstall(ManbaInstall install) async {
+    try {
+      await _firestore
+          .doc('installs/${install.id}')
+          .set(
+            installFields(install, accountId: accountId),
+            SetOptions(merge: true),
+          );
+      return true;
+    } catch (error) {
+      manbaLog('Install rejected: $error');
+      return false;
+    }
   }
 
   @visibleForTesting

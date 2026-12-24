@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:manba_sdk/manba_sdk.dart';
 import 'package:manba_sdk/src/attribution/decision.dart';
 import 'package:manba_sdk/src/attribution/native.dart';
@@ -41,6 +43,9 @@ class FakeStore implements ManbaAttributionStore {
   final installs = <ManbaInstall>[];
   bool online = true;
 
+  /// Whether the server accepts installs. Null: it never answers.
+  bool? accepts = true;
+
   Iterable<ManbaInstallStatus> get statuses =>
       installs.map((i) => i.attribution.status);
 
@@ -57,7 +62,11 @@ class FakeStore implements ManbaAttributionStore {
   }
 
   @override
-  void saveInstall(ManbaInstall install) => installs.add(install);
+  Future<bool> saveInstall(ManbaInstall install) {
+    installs.add(install);
+    final answer = accepts;
+    return answer == null ? Completer<bool>().future : Future.value(answer);
+  }
 }
 
 class FakeNative implements ManbaNative {

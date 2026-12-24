@@ -44,9 +44,11 @@ Events the SDK makes itself:
 * `fetchClick(id)` gives the click, or null when it does not exist. It throws
   when it could not ask, and the SDK tries again.
 * `fetchLinkPath(token)` gives the screen a link opens, in the same way.
-* `saveInstall` returns at once, and survives being offline. It is called with
-  `pending` first, then once with the decision. The server must accept a
-  decision only from `pending`, and only if it is true to the click.
+* `saveInstall` survives being offline. It is called with `pending` first, then
+  with the decision. The server must accept a decision only from `pending`, and
+  only if it is true to the click. It answers true when the server has it. Until
+  then the SDK sends the same decision again, once at every launch, so the
+  server must accept a decision it already has.
 
 A real server should decide by itself from the referrer that the SDK sends, and
 use its own clock. Then the rules can change without updating any app. Keep

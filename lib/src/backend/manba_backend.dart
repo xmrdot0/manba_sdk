@@ -56,9 +56,12 @@ abstract interface class ManbaAttributionStore {
   Future<String?> fetchLinkPath(String token);
 
   /// Like [ManbaBackend.send]: at once, never throws, survives being offline.
-  /// Called with a pending install first, then once with the decision. The
-  /// server must check the decision itself, and refuse one that is wrong.
-  void saveInstall(ManbaInstall install);
+  /// Called with a pending install first, then with the decision. The server
+  /// must check the decision itself, and refuse one that is wrong.
+  ///
+  /// True once the server has it, false when it was refused. Offline it does
+  /// not complete. The same decision can be sent again and must be accepted.
+  Future<bool> saveInstall(ManbaInstall install);
 }
 
 /// What the SDK needs from a server.

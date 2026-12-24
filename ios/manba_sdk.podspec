@@ -1,6 +1,6 @@
 Pod::Spec.new do |s|
   s.name             = 'manba_sdk'
-  s.version          = '0.1.0'
+  s.version          = '0.1.1'
   s.summary          = 'Install attribution for Flutter.'
   s.description      = <<-DESC
 Reads the Apple Ads token, and keeps state out of backups.

@@ -96,6 +96,60 @@ void main() {
     expect(p.backend.names.where((n) => n == 'App Installed'), hasLength(1));
   });
 
+  test(
+    'a refused decision is sent again at every launch, until it is stored',
+    () async {
+      final p = fromLink()..store.accepts = false;
+      final attributor = p.launch();
+      await attributor.run();
+      await pumpEventQueue();
+      await attributor.run(); // Coming back to the app does not send it again.
+      expect(p.store.installs, hasLength(2));
+
+      final anonId = p.store.installs.last.anonId;
+      p.client.logout();
+      await p.launch().run();
+      await pumpEventQueue();
+      expect(p.store.installs, hasLength(3));
+
+      p.store.accepts = true;
+      await p.launch().run();
+      await pumpEventQueue();
+      await p.launch().run();
+      expect(p.store.installs, hasLength(4));
+      final last = p.store.installs.last;
+      expect(last.attribution.network, 'TikTok');
+      expect(last.referrer, clickReferrer);
+      expect(last.anonId, anonId, reason: 'the one from the first open');
+
+      // Only the server hears it again: not the app, and not the events.
+      expect(p.attributions, hasLength(1));
+      expect(p.links, hasLength(1));
+      expect(
+        p.backend.names.where((n) => n == 'Install Attributed'),
+        hasLength(1),
+      );
+    },
+  );
+
+  test('closed before the server answered: sent again', () async {
+    final p = fromLink()..store.accepts = null;
+    await p.launch().run();
+    p.store.accepts = true;
+    await p.launch().run();
+    expect(p.store.statuses.last, ManbaInstallStatus.attributed);
+    expect(p.store.installs, hasLength(3));
+  });
+
+  test('opted out before it was stored: not sent again', () async {
+    final p = fromLink()..store.accepts = false;
+    await p.launch().run();
+    final next = p.launch();
+    p.client.setOptOut(true);
+    await next.run();
+    expect(p.store.installs, hasLength(2));
+  });
+
   test('an organic install', () async {
     final p = Phone(
       FakeNative(

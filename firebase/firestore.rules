@@ -359,12 +359,16 @@ service cloud.firestore {
                              < d.downloadBeganAt + duration.value(1, 's'))));
     }
 
-    // A pending install gets one decision, and nothing about it changes after.
-    // Until then the app can be updated, and the phone's language changed.
-    function decidesPending() {
+    // A pending install gets one decision, which never changes after. The phone
+    // may send it again, when it does not know that it arrived. By then the app
+    // can have been updated, and the phone's language changed.
+    function keepsDecision() {
       let d = request.resource.data;
       let changed = d.diff(resource.data).affectedKeys();
-      return resource.data.status == 'pending'
+      return (resource.data.status == 'pending'
+          || !changed.hasAny(['status', 'reason', 'matchType', 'network',
+               'campaign', 'adgroup', 'creative', 'label', 'linkId', 'clickId',
+               'clickedAt', 'downloadBeganAt', 'referrer', 'anonId']))
         && d.keys().hasAll(resource.data.keys())
         && !changed.hasAny(['accountId', 'installedAt'])
         && (!('anonId' in changed) || isAnonId(d.anonId))
@@ -411,7 +415,7 @@ service cloud.firestore {
       allow read: if isOwnerAdmin() || isCompanyAdmin(resource.data.accountId);
       allow create: if id.matches('^d-[0-9a-f]{32}$')
         && hasValidPhone(id) && hasValidDecision();
-      allow update: if decidesPending() && hasValidDecision();
+      allow update: if keepsDecision() && hasValidDecision();
     }
 
     match /events/{eventId} {

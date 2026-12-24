@@ -1,3 +1,8 @@
+## 0.1.1
+
+* An install whose source the server refused, or never confirmed, is sent again
+  at every launch until the server has it.
+
 ## 0.1.0
 
 First test version.
